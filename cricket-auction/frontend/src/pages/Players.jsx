@@ -1,0 +1,76 @@
+import { useState } from 'react';
+import { api } from '../api.js';
+import { useAsync } from '../hooks.js';
+
+const ROLES = ['Batter', 'Bowler', 'All-rounder', 'Wicketkeeper'];
+const empty = { name: '', role: 'Batter', country: '', basePrice: '' };
+
+export default function Players() {
+  const { data: players, error, loading, reload } = useAsync(() => api.players());
+  const [form, setForm] = useState(empty);
+  const [formError, setFormError] = useState('');
+  const [filter, setFilter] = useState('all');
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    try {
+      await api.createPlayer({ ...form, basePrice: Number(form.basePrice) });
+      setForm(empty);
+      reload();
+    } catch (err) {
+      setFormError(err.message);
+    }
+  };
+
+  const shown = (players || []).filter((p) => filter === 'all' || p.status === filter);
+
+  return (
+    <div>
+      <form className="card" onSubmit={submit}>
+        <h2>Add player</h2>
+        {formError && <div className="notice error">{formError}</div>}
+        <div className="row">
+          <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+            {ROLES.map((r) => <option key={r}>{r}</option>)}
+          </select>
+          <input placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} required />
+          <input type="number" step="0.25" min="0.2" placeholder="Base price (Cr)" value={form.basePrice} onChange={(e) => setForm({ ...form, basePrice: e.target.value })} required />
+          <button type="submit">Add</button>
+        </div>
+      </form>
+
+      <section className="card">
+        <div className="row between">
+          <h2>Players</h2>
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            {['all', 'available', 'live', 'sold', 'unsold'].map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </div>
+        {loading && <p>Loading…</p>}
+        {error && <div className="notice error">{error}</div>}
+        {!loading && !error && shown.length === 0 && <p className="muted">No players found.</p>}
+        {shown.length > 0 && (
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Role</th><th>Country</th><th>Base</th><th>Status</th><th>Sold to</th></tr>
+            </thead>
+            <tbody>
+              {shown.map((p) => (
+                <tr key={p._id}>
+                  <td>{p.name}</td>
+                  <td>{p.role}</td>
+                  <td>{p.country}</td>
+                  <td>{p.basePrice} Cr</td>
+                  <td><span className={`status ${p.status}`}>{p.status}</span></td>
+                  <td>{p.soldTo ? `${p.soldTo.name} (${p.soldPrice} Cr)` : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
