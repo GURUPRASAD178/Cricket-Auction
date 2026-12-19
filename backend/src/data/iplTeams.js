@@ -1,0 +1,12 @@
+module.exports = [
+  'Chennai Super Kings',
+  'Delhi Capitals',
+  'Gujarat Titans',
+  'Kolkata Knight Riders',
+  'Lucknow Super Giants',
+  'Mumbai Indians',
+  'Punjab Kings',
+  'Rajasthan Royals',
+  'Royal Challengers Bengaluru',
+  'Sunrisers Hyderabad',
+].map((name) => ({ name }));
