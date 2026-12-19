@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const request = require('supertest');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const app = require('../src/app');
+const Admin = require('../src/models/Admin');
 const Player = require('../src/models/Player');
 const Team = require('../src/models/Team');
 const iplTeams = require('../src/data/iplTeams');
@@ -16,8 +17,21 @@ const teamPasswords = Object.fromEntries([
 beforeAll(async () => {
   process.env.JWT_SECRET = 'test-jwt-secret-that-is-long-enough-for-team-sessions';
   process.env.TEAM_PASSWORDS_JSON = JSON.stringify(teamPasswords);
+const { createAdminToken, provisionAdminFromEnvironment } = require('../src/utils/adminAuth');
+const iplTeams = require('../src/data/iplTeams');
+
+let mongod;
+let adminToken;
+
+beforeAll(async () => {
+  process.env.JWT_SECRET = 'test-jwt-secret-that-is-long-enough-for-tests';
+  process.env.ADMIN_EMAIL = 'admin@example.com';
+  process.env.ADMIN_PASSWORD = 'correct-horse-battery-staple';
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
+  await provisionAdminFromEnvironment();
+  const admin = await Admin.findOne();
+  adminToken = createAdminToken(admin);
 });
 
 afterAll(async () => {
@@ -29,8 +43,9 @@ beforeEach(async () => {
   await Promise.all([Player.deleteMany({}), Team.deleteMany({})]);
 });
 
+const adminRequest = (method, path) => request(app)[method](path).set('Authorization', `Bearer ${adminToken}`);
 const makePlayer = (over = {}) =>
-  request(app).post('/api/players').send({
+  adminRequest('post', '/api/players').send({
     name: 'Test Player',
     role: 'Batter',
     country: 'India',
@@ -47,6 +62,15 @@ describe('validation & errors', () => {
     await makeTeam('Team A');
     const invalid = await request(app).post('/api/team-auth/login').send({
       teamName: 'Team A',
+const makeTeam = (name = 'Team A') => adminRequest('post', '/api/teams').send({ name });
+
+describe('validation & errors', () => {
+  test('requires admin authentication for writes and provides a login token', async () => {
+    const denied = await request(app).post('/api/teams').send({ name: 'No Auth' });
+    expect(denied.status).toBe(401);
+
+    const invalid = await request(app).post('/api/auth/login').send({
+      email: 'admin@example.com',
       password: 'wrong-password',
     });
     expect(invalid.status).toBe(401);
@@ -76,6 +100,57 @@ describe('validation & errors', () => {
       process.env.TEAM_PASSWORDS_JSON = original;
       consoleError.mockRestore();
     }
+    const login = await request(app).post('/api/auth/login').send({
+      email: 'ADMIN@example.com',
+      password: process.env.ADMIN_PASSWORD,
+    });
+    expect(login.status).toBe(200);
+    expect(login.body.data.admin.email).toBe('admin@example.com');
+    expect(typeof login.body.data.token).toBe('string');
+
+    const me = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${login.body.data.token}`);
+    expect(me.status).toBe(200);
+    expect(me.body.data.email).toBe('admin@example.com');
+
+    const protectedStart = await request(app).post('/api/auction/start/507f1f77bcf86cd799439011');
+    expect(protectedStart.status).toBe(401);
+  });
+
+  test('supports admin edits and refuses deletion of auction-referenced records', async () => {
+    const player = (await makePlayer()).body.data;
+    const updatedPlayer = await adminRequest('patch', `/api/players/${player._id}`)
+      .send({ name: 'Updated Player', isCapped: false, basePrice: 55, status: 'sold' });
+    expect(updatedPlayer.status).toBe(200);
+    expect(updatedPlayer.body.data.name).toBe('Updated Player');
+    expect(updatedPlayer.body.data.basePrice).toBe(0.3);
+    expect(updatedPlayer.body.data.status).toBe('available');
+
+    const deletedPlayer = await adminRequest('delete', `/api/players/${player._id}`);
+    expect(deletedPlayer.status).toBe(200);
+
+    const team = (await makeTeam()).body.data;
+    const updatedTeam = await adminRequest('patch', `/api/teams/${team._id}`).send({ name: 'Renamed Team', purse: 90 });
+    expect(updatedTeam.status).toBe(200);
+    expect(updatedTeam.body.data.name).toBe('Renamed Team');
+
+    const playerForAuction = (await makePlayer({ name: 'Referenced Player' })).body.data;
+    await adminRequest('post', `/api/auction/start/${playerForAuction._id}`);
+    const blockedDelete = await adminRequest('delete', `/api/players/${playerForAuction._id}`);
+    expect(blockedDelete.status).toBe(409);
+
+    const deletedTeam = await adminRequest('delete', `/api/teams/${team._id}`);
+    expect(deletedTeam.status).toBe(200);
+    const protectedTeam = await request(app).delete(`/api/teams/${team._id}`);
+    expect(protectedTeam.status).toBe(401);
+  });
+
+  test('IPL franchise seed data contains ten distinct official team names', () => {
+    expect(iplTeams).toHaveLength(10);
+    expect(new Set(iplTeams.map((team) => team.name)).size).toBe(10);
+    expect(iplTeams.map((team) => team.name)).toContain('Royal Challengers Bengaluru');
+    expect(iplTeams.map((team) => team.name)).toContain('Sunrisers Hyderabad');
   });
 
   test('rejects an invalid player role with 400', async () => {
@@ -147,11 +222,11 @@ describe('full auction workflow', () => {
     const a = (await makeTeam('Team A')).body.data;
     const b = (await makeTeam('Team B')).body.data;
 
-    expect((await request(app).post(`/api/auction/start/${player._id}`)).status).toBe(200);
+    expect((await adminRequest('post', `/api/auction/start/${player._id}`)).status).toBe(200);
 
     // cannot start a second player while one is live
     const other = (await makePlayer({ name: 'Other' })).body.data;
-    expect((await request(app).post(`/api/auction/start/${other._id}`)).status).toBe(409);
+    expect((await adminRequest('post', `/api/auction/start/${other._id}`)).status).toBe(409);
 
     const loginA = await loginTeam('Team A');
     const loginB = await loginTeam('Team B');
@@ -179,7 +254,7 @@ describe('full auction workflow', () => {
     expect(current.body.data.currentBid).toBe(3);
     expect(current.body.data.minimumNextBid).toBe(3.25);
 
-    const closed = await request(app).post('/api/auction/close');
+    const closed = await adminRequest('post', '/api/auction/close');
     expect(closed.status).toBe(200);
     expect(closed.body.data.status).toBe('sold');
 
@@ -192,8 +267,8 @@ describe('full auction workflow', () => {
 
   test('closing with no bids marks the player unsold', async () => {
     const player = (await makePlayer()).body.data;
-    await request(app).post(`/api/auction/start/${player._id}`);
-    const res = await request(app).post('/api/auction/close');
+    await adminRequest('post', `/api/auction/start/${player._id}`);
+    const res = await adminRequest('post', '/api/auction/close');
     expect(res.body.data.status).toBe('unsold');
   });
 

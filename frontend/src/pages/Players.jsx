@@ -25,6 +25,7 @@ export default function Players() {
   const [form, setForm] = useState(empty);
   const [formError, setFormError] = useState('');
   const [filter, setFilter] = useState('all');
+  const isAdmin = api.isAdmin();
 
   const submit = async (e) => {
     e.preventDefault();
@@ -39,6 +40,27 @@ export default function Players() {
   };
 
   const shown = (players || []).filter((p) => filter === 'all' || p.status === filter);
+
+  const renamePlayer = async (player) => {
+    const name = window.prompt('Player name', player.name);
+    if (!name || name === player.name) return;
+    try {
+      await api.updatePlayer(player._id, { name });
+      reload();
+    } catch (err) {
+      setFormError(err.message);
+    }
+  };
+
+  const deletePlayer = async (player) => {
+    if (!window.confirm(`Delete ${player.name}? Players with auction history cannot be deleted.`)) return;
+    try {
+      await api.deletePlayer(player._id);
+      reload();
+    } catch (err) {
+      setFormError(err.message);
+    }
+  };
 
   return (
     <div>
@@ -79,6 +101,29 @@ export default function Players() {
           <button type="submit">Add</button>
         </div>
       </form>
+      {formError && <div className="notice error">{formError}</div>}
+      {isAdmin ? (
+        <form className="card" onSubmit={submit}>
+          <h2>Add player</h2>
+          <div className="row">
+            <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              {ROLES.map((r) => <option key={r}>{r}</option>)}
+            </select>
+            <input placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} required />
+            <label>
+              <input
+                type="checkbox"
+                checked={form.isCapped}
+                onChange={(e) => setForm({ ...form, isCapped: e.target.checked })}
+              />
+              Capped player
+            </label>
+            <span>Base price: {form.isCapped ? '2 Cr' : '0.3 Cr (30 lakh)'}</span>
+            <button type="submit">Add</button>
+          </div>
+        </form>
+      ) : <p className="muted">Sign in as admin to add, edit or delete players.</p>}
 
       <section className="card">
         <div className="section-heading">
@@ -118,6 +163,26 @@ export default function Players() {
               </tbody>
             </table>
           </div>
+          <table>
+            <thead>
+              <tr><th>Name</th><th>Role</th><th>Country</th><th>Capped</th><th>Base</th><th>IPL stats</th><th>Status</th><th>Sold to</th>{isAdmin && <th>Admin</th>}</tr>
+            </thead>
+            <tbody>
+              {shown.map((p) => (
+                <tr key={p._id}>
+                  <td>{p.name}</td>
+                  <td>{p.role}</td>
+                  <td>{p.country}</td>
+                  <td>{p.isCapped ? 'Yes' : 'No'}</td>
+                  <td>{p.basePrice} Cr</td>
+                  <td>{formatStats(p)}</td>
+                  <td><span className={`status ${p.status}`}>{p.status}</span></td>
+                  <td>{p.soldTo ? `${p.soldTo.name} (${p.soldPrice} Cr)` : '—'}</td>
+                  {isAdmin && <td><button className="secondary" onClick={() => renamePlayer(p)}>Edit</button>{' '}<button className="danger" onClick={() => deletePlayer(p)}>Delete</button></td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
     </div>

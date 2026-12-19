@@ -45,7 +45,7 @@ cricket-auction/
 │   ├── server.js              # connects to MongoDB and starts the server
 │   ├── src/
 │   │   ├── app.js             # Express app (exported for tests)
-│   │   ├── models/            # Player, Team schemas
+│   │   ├── models/            # Admin, Player, Team schemas
 │   │   ├── controllers/       # request handling
 │   │   ├── routes/            # URL → controller mapping
 │   │   ├── middleware/        # error handler, ObjectId validation
@@ -65,10 +65,15 @@ cricket-auction/
 | GET    | `/api/players?status=&role=`  | List players                         |
 | POST   | `/api/players`                | Create player                        |
 | GET    | `/api/players/:id`            | Player details                       |
+| PATCH  | `/api/players/:id`             | Admin: update player                 |
+| DELETE | `/api/players/:id`             | Admin: delete if no auction references |
 | GET    | `/api/teams`                  | List teams with squads               |
 | POST   | `/api/teams`                  | Create team                          |
 | GET    | `/api/teams/:id`              | Team details                         |
-| POST   | `/api/team-auth/login`        | `{ teamName, password }`; returns a team bearer token |
+| PATCH  | `/api/teams/:id`               | Admin: update team                   |
+| DELETE | `/api/teams/:id`               | Admin: delete if no auction references |
+| POST   | `/api/auth/login`              | Admin login                          |
+| GET    | `/api/auth/me`                 | Current admin session                |
 | GET    | `/api/auction/current`        | Player currently live (or `null`)    |
 | POST   | `/api/auction/start/:playerId`| Put a player up for bidding          |
 | POST   | `/api/auction/bid`           | Team bearer token and `{ amount }`; team identity is taken from the token |
@@ -80,6 +85,19 @@ Copy `backend/.env.example` to `backend/.env`, set a random `JWT_SECRET` with at
 
 `POST /api/players` accepts `name`, `role`, `country`, `isCapped`, and optional `stats`. The server sets `basePrice` to `2` Cr for capped players or `0.3` Cr for uncapped players; a client-supplied base price is ignored.
 
+### Admin setup
+
+Copy `backend/.env.example` to `backend/.env` and set your own `ADMIN_EMAIL`, a unique `ADMIN_PASSWORD` of at least 12 characters, and a random `JWT_SECRET` of at least 32 characters. Keep `.env` private and never commit or share these values. On first startup, the backend creates one admin account and stores a salted password hash. Existing admin passwords are not reset on later startups. Log in using the configured email and password; admin-only requests use the returned bearer token. Player/team changes and auction start/close require admin login; viewing data and placing team bids remain public in this version. Team and player deletion is rejected when an auction or squad references the record.
+
+Run the seed to add the ten official IPL franchises and curated player pool without wiping existing records:
+
+```bash
+cd backend
+npm run seed
+```
+
+The seed is idempotent and initializes each new franchise with a 100 Cr purse. It may remove only the old demo team placeholders when no squads or auction records reference them.
+
 ### Player data and sources
 
 The seed contains a **curated 40-player sample**, not a complete or official 2025 auction roster. It includes basic player details, capped classification, the requested base-price rule, and data snapshot metadata. The `stats` subdocument supports matches, runs, wickets, strike rate, economy and career best. The currently available stats entry is attributed to the [official IPL stats page](https://www.iplt20.com/stats); missing or unverified stats are not filled with estimates. The [official IPL teams directory](https://www.iplt20.com/teams) is included as league reference, not as a claim that the curated sample reproduces an official roster.
@@ -88,13 +106,13 @@ The seed contains a **curated 40-player sample**, not a complete or official 202
 
 **Prerequisites:** Node.js 18+, and MongoDB running locally (or a MongoDB Atlas URI).
 
-Copy `backend/.env.example` to `backend/.env`, set team credentials as described above, and change `MONGO_URI` if your MongoDB connection differs from the local default.
+Copy `backend/.env.example` to `backend/.env` and configure MongoDB and the admin credentials described above.
 
 ```bash
 # 1. Backend
 cd backend
 npm install
-npm run seed                # replaces all players and teams in the configured database
+npm run seed                # idempotently adds player pool and IPL franchises
 npm run dev                 # API on http://localhost:5000
 
 # 2. Frontend (new terminal)
@@ -102,8 +120,6 @@ cd frontend
 npm install
 npm run dev                 # app on http://localhost:5173
 ```
-
-**Warning:** `npm run seed` deletes all existing player and team documents before inserting the curated sample and demo teams. Use it only with a disposable development database.
 
 ### Using the app
 1. Open http://localhost:5173. Anyone can view the live auction; each team representative signs in with the team's configured password to bid.
@@ -144,7 +160,7 @@ These browser checks are still to be completed:
 
 ## Known limitations
 
-- Auction start and close remain unauthenticated on this branch; only bids require team authentication. Restricting auctioneer controls is outside this team-bidding change.
+- No team-owner login: bidders select any team in the browser. Admin login is required for player/team writes and auction start/close.
 - Updates use 2-second polling rather than WebSockets. Socket.IO would make it truly real-time.
 - No bid countdown timer; the auctioneer closes bidding manually.
 - Closing a sale updates the team and player separately, without a MongoDB transaction. A server failure between those writes could leave inconsistent auction data.
@@ -161,7 +177,12 @@ These browser checks are still to be completed:
 - **What I verified myself:** Backend tests cover pricing, stats persistence and dataset integrity; I checked the official IPL stats and teams pages used as references.
 - **Outcome:** The README documents the sample scope, source limitations, pricing rule and the seed script's destructive behavior.
 
-Add further entries only for Code0 activities you actually complete and verify.
+### 2. Admin and IPL franchise management
+
+- **What I asked Code0:** "Create 10 teams same as in ipl and an auctioner/admin who manages all the players and team like crud operation access of both teams and players for the admin and give me the admin credentials."
+- **How it helped:** Added a local environment-based admin account, protected management and auctioneer API routes, and seed records for the ten IPL franchises.
+- **What I verified myself:** Backend API tests cover login, authorization, CRUD, reference-safe deletes, and the ten-franchise list; the frontend production build was checked.
+- **Outcome:** The first admin password is configured by the project owner in `backend/.env`; no default credential is embedded or published. The seed script was not run during this task.
 
 ## Screenshots
 
