@@ -22,7 +22,14 @@ beforeEach(async () => {
 });
 
 const makePlayer = (over = {}) =>
-  request(app).post('/api/players').send({ name: 'Test Player', role: 'Batter', country: 'India', basePrice: 2, ...over });
+  request(app).post('/api/players').send({
+    name: 'Test Player',
+    role: 'Batter',
+    country: 'India',
+    isCapped: true,
+    basePrice: 2,
+    ...over,
+  });
 const makeTeam = (name = 'Team A') => request(app).post('/api/teams').send({ name });
 
 describe('validation & errors', () => {
@@ -48,6 +55,44 @@ describe('validation & errors', () => {
     expect(res.status).toBe(201);
     expect(res.body.data.status).toBe('available');
     expect(res.body.data.soldPrice).toBeNull();
+  });
+
+  test('derives base price from capped status instead of trusting the client', async () => {
+    const capped = await makePlayer({ basePrice: 0.3 });
+    expect(capped.status).toBe(201);
+    expect(capped.body.data.basePrice).toBe(2);
+    expect(capped.body.data.isCapped).toBe(true);
+
+    const uncapped = await makePlayer({ name: 'Uncapped Player', isCapped: false, basePrice: 99 });
+    expect(uncapped.status).toBe(201);
+    expect(uncapped.body.data.basePrice).toBe(0.3);
+    expect(uncapped.body.data.isCapped).toBe(false);
+  });
+
+  test('requires an explicit capped status', async () => {
+    const res = await makePlayer({ isCapped: undefined });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/Capped status/);
+  });
+
+  test('stores whitelisted player stats and rejects negative values', async () => {
+    const res = await makePlayer({
+      stats: { matches: 120, runs: 3500, wickets: 24, strikeRate: 132.5, economy: 8.1, careerBest: '113*', ignored: true },
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.data.stats).toEqual({
+      matches: 120,
+      runs: 3500,
+      wickets: 24,
+      strikeRate: 132.5,
+      economy: 8.1,
+      careerBest: '113*',
+    });
+    const listed = await request(app).get('/api/players');
+    expect(listed.body.data[0].stats).toEqual(res.body.data.stats);
+
+    const invalid = await makePlayer({ name: 'Invalid Stats', stats: { wickets: -1 } });
+    expect(invalid.status).toBe(400);
   });
 });
 

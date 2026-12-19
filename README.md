@@ -13,7 +13,9 @@ Running a player auction usually means spreadsheets, shouting and manual arithme
 - **Auction room**: start bidding for a player, place bids (minimum next bid or custom), see highest bidder and full bid history, close bidding to sell or mark unsold. The room refreshes every 2 seconds.
 - **Bid rules enforced on the server**: bid ≥ base price; each new bid ≥ current + 0.25 Cr; cannot outbid yourself; bid cannot exceed remaining purse; max squad size 25.
 - **Concurrency safety**: bids and purse deductions use atomic MongoDB updates, so two simultaneous bids can't both win.
-- **Players page**: add players (validated), filter by status (available / live / sold / unsold).
+- **Player pool**: a curated sample of 40 IPL players with role, country, capped status and auction base price. Capped players start at 2 Cr; uncapped players start at 0.3 Cr (30 lakh).
+- **Player stats**: optional IPL matches, runs, wickets, strike rate, economy and career best are stored and shown when available. Unverified values are left blank.
+- **Players page**: add players (validated), filter by status (available / live / sold / unsold), and view capped status, base price and available stats.
 - **Teams page**: register teams (100 Cr purse), view squads and remaining purse.
 - Consistent JSON API, central error handler, input validation, loading and error states in the UI.
 
@@ -46,7 +48,8 @@ cricket-auction/
 │   │   ├── routes/            # URL → controller mapping
 │   │   ├── middleware/        # error handler, ObjectId validation
 │   │   ├── utils/             # bidRules (pure logic), AppError, asyncHandler
-│   │   └── seed.js            # sample data
+│   │   ├── data/iplPlayerPool.js # curated player pool and source metadata
+│   │   └── seed.js            # loads sample players and teams into MongoDB
 │   └── tests/                 # unit + API tests
 └── frontend/
     └── src/ (pages/, api.js, hooks.js, styles.css)
@@ -56,6 +59,7 @@ cricket-auction/
 
 | Method | Endpoint                      | Purpose                              |
 | ------ | ----------------------------- | ------------------------------------ |
+| GET    | `/api/health`                 | Check that the API is running        |
 | GET    | `/api/players?status=&role=`  | List players                         |
 | POST   | `/api/players`                | Create player                        |
 | GET    | `/api/players/:id`            | Player details                       |
@@ -67,16 +71,23 @@ cricket-auction/
 | POST   | `/api/auction/bid`            | `{ teamId, amount }`                 |
 | POST   | `/api/auction/close`          | Sell to highest bidder or mark unsold|
 
+`POST /api/players` accepts `name`, `role`, `country`, `isCapped`, and optional `stats`. The server sets `basePrice` to `2` Cr for capped players or `0.3` Cr for uncapped players; a client-supplied base price is ignored.
+
+### Player data and sources
+
+The seed contains a **curated 40-player sample**, not a complete or official 2025 auction roster. It includes basic player details, capped classification, the requested base-price rule, and data snapshot metadata. The `stats` subdocument supports matches, runs, wickets, strike rate, economy and career best. The currently available stats entry is attributed to the [official IPL stats page](https://www.iplt20.com/stats); missing or unverified stats are not filled with estimates. The [official IPL teams directory](https://www.iplt20.com/teams) is included as league reference, not as a claim that the curated sample reproduces an official roster.
+
 ## Setup and run
 
 **Prerequisites:** Node.js 18+, and MongoDB running locally (or a MongoDB Atlas URI).
+
+Copy `backend/.env.example` to `backend/.env` and set `MONGO_URI` if your MongoDB connection differs from the local default.
 
 ```bash
 # 1. Backend
 cd backend
 npm install
-cp .env.example .env        # edit MONGO_URI if needed
-npm run seed                # optional: sample players and teams
+npm run seed                # replaces all players and teams in the configured database
 npm run dev                 # API on http://localhost:5000
 
 # 2. Frontend (new terminal)
@@ -84,6 +95,8 @@ cd frontend
 npm install
 npm run dev                 # app on http://localhost:5173
 ```
+
+**Warning:** `npm run seed` deletes all existing player and team documents before inserting the curated sample and demo teams. Use it only with a disposable development database.
 
 ### Using the app
 1. Open http://localhost:5173 and choose a team under "Bidding as".
@@ -93,57 +106,59 @@ npm run dev                 # app on http://localhost:5173
 
 ## Testing
 
+Run the backend unit and API tests:
+
 ```bash
 cd backend
 npm test
 ```
 
-- `tests/bidRules.test.js`: unit tests for every bid rule.
-- `tests/api.test.js`: API tests against an in-memory MongoDB (validation errors, duplicate teams, malformed ids, full start → bid → outbid → close workflow, purse deduction, unsold flow). The first run downloads a MongoDB binary.
+- `tests/bidRules.test.js` covers minimum bids and bid validation rules.
+- `tests/api.test.js` covers validation errors, duplicate teams, malformed IDs, field whitelisting, the auction workflow, purse deduction and unsold players. It uses an in-memory MongoDB; the first run may download a MongoDB binary.
 
-### Manual test checklist
+The automated checks cover bid rules, API workflows, player pricing and stats validation, and curated pool integrity.
+
+### Manual UI checklist
+
+These browser checks are still to be completed:
+
 - [ ] Bid below base price is rejected with a clear message
 - [ ] Bid below current + 0.25 Cr is rejected
 - [ ] Bid above purse is rejected
 - [ ] Same team cannot outbid itself
 - [ ] Cannot start a second player while one is live
+- [ ] Two browser tabs see each other's bids within about 2 seconds
 - [ ] Closing with no bids marks the player unsold
 - [ ] Sold player appears in the buyer's squad and purse is reduced
 - [ ] API down → UI shows "Cannot reach the server" error
+- [ ] Invalid player and duplicate team forms show clear errors
+- [ ] Capped status toggles the displayed base price between 2 Cr and 0.3 Cr
+- [ ] Available player stats appear on the Players page
 
 ## Known limitations
 
 - No authentication: any user can choose any team or act as auctioneer. A production version would use JWT login with admin and team-owner roles.
 - Updates use 2-second polling rather than WebSockets. Socket.IO would make it truly real-time.
 - No bid countdown timer; the auctioneer closes bidding manually.
+- Closing a sale updates the team and player separately, without a MongoDB transaction. A server failure between those writes could leave inconsistent auction data.
 - Prices are stored as floating-point crore values with 0.25 Cr increments; a production system would store integer lakhs.
 - No pagination on player/team lists.
+- The curated player list is a sample and not a complete official auction pool. Stats are partial and may be absent when a source value could not be verified.
 
 ## AI development experience (Code0)
 
-> **TODO before submitting:** replace the entries below with your real usage. Write 3–5 activities from your actual work with the Code0 VS Code extension. Be specific and honest, because reviewers will ask you to explain each part.
+### 1. Updating the player data pool
 
-### 1. _<Task, e.g. "Designed the Mongoose schemas">_
-- **What I asked Code0:** …
-- **How it helped:** …
-- **What I verified myself:** …
-- **Outcome:** …
+- **What I asked Code0:** "If not the data is available then find any of the cricketers data and fill in the auction pool database with basic available details and a mandatory base price column for in capped players 2 crore and uncapped players 30 lakh."
+- **How it helped:** Added a curated player sample, capped-status pricing, optional IPL stats storage, and a UI display for available stats.
+- **What I verified myself:** Backend tests cover pricing, stats persistence and dataset integrity; I checked the official IPL stats and teams pages used as references.
+- **Outcome:** The README documents the sample scope, source limitations, pricing rule and the seed script's destructive behavior.
 
-### 2. _<Task>_
-- **What I asked Code0:** …
-- **How it helped:** …
-- **What I verified myself:** …
-- **Outcome:** …
-
-### 3. _<Task>_
-- **What I asked Code0:** …
-- **How it helped:** …
-- **What I verified myself:** …
-- **Outcome:** …
+Add further entries only for Code0 activities you actually complete and verify.
 
 ## Screenshots
 
-_Add screenshots of the Auction Room, Players and Teams pages here (e.g. in a `docs/` folder), or a short demo video link._
+Screenshots and a demo video have not been added yet.
 
 ## Author
 

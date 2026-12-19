@@ -3,7 +3,22 @@ import { api } from '../api.js';
 import { useAsync } from '../hooks.js';
 
 const ROLES = ['Batter', 'Bowler', 'All-rounder', 'Wicketkeeper'];
-const empty = { name: '', role: 'Batter', country: '', basePrice: '' };
+const empty = { name: '', role: 'Batter', country: '', isCapped: true };
+
+const formatStats = (player) => {
+  if (!player.stats) return '—';
+  const entries = [
+    ['M', player.stats.matches],
+    ['Runs', player.stats.runs],
+    ['W', player.stats.wickets],
+    ['SR', player.stats.strikeRate],
+    ['Econ', player.stats.economy],
+    ['Best', player.stats.careerBest],
+  ].filter(([, value]) => value !== undefined && value !== null && value !== '');
+  if (entries.length === 0) return '—';
+  const summary = entries.map(([label, value]) => `${label} ${value}`).join(' · ');
+  return player.statsSeason ? `${player.statsSeason}: ${summary}` : summary;
+};
 
 export default function Players() {
   const { data: players, error, loading, reload } = useAsync(() => api.players());
@@ -15,7 +30,7 @@ export default function Players() {
     e.preventDefault();
     setFormError('');
     try {
-      await api.createPlayer({ ...form, basePrice: Number(form.basePrice) });
+      await api.createPlayer(form);
       setForm(empty);
       reload();
     } catch (err) {
@@ -36,7 +51,15 @@ export default function Players() {
             {ROLES.map((r) => <option key={r}>{r}</option>)}
           </select>
           <input placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} required />
-          <input type="number" step="0.25" min="0.2" placeholder="Base price (Cr)" value={form.basePrice} onChange={(e) => setForm({ ...form, basePrice: e.target.value })} required />
+          <label>
+            <input
+              type="checkbox"
+              checked={form.isCapped}
+              onChange={(e) => setForm({ ...form, isCapped: e.target.checked })}
+            />
+            Capped player
+          </label>
+          <span>Base price: {form.isCapped ? '2 Cr' : '0.3 Cr (30 lakh)'}</span>
           <button type="submit">Add</button>
         </div>
       </form>
@@ -54,7 +77,7 @@ export default function Players() {
         {shown.length > 0 && (
           <table>
             <thead>
-              <tr><th>Name</th><th>Role</th><th>Country</th><th>Base</th><th>Status</th><th>Sold to</th></tr>
+              <tr><th>Name</th><th>Role</th><th>Country</th><th>Capped</th><th>Base</th><th>IPL stats</th><th>Status</th><th>Sold to</th></tr>
             </thead>
             <tbody>
               {shown.map((p) => (
@@ -62,7 +85,9 @@ export default function Players() {
                   <td>{p.name}</td>
                   <td>{p.role}</td>
                   <td>{p.country}</td>
+                  <td>{p.isCapped ? 'Yes' : 'No'}</td>
                   <td>{p.basePrice} Cr</td>
+                  <td>{formatStats(p)}</td>
                   <td><span className={`status ${p.status}`}>{p.status}</span></td>
                   <td>{p.soldTo ? `${p.soldTo.name} (${p.soldPrice} Cr)` : '—'}</td>
                 </tr>
