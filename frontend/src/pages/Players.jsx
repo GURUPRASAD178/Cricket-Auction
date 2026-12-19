@@ -42,58 +42,82 @@ export default function Players() {
 
   return (
     <div>
+      <header className="page-heading">
+        <span className="eyebrow">The player pool</span>
+        <h1>Player register</h1>
+        <p>Scout the available talent, track auction outcomes, and add players to the pool.</p>
+      </header>
+
       <form className="card" onSubmit={submit}>
-        <h2>Add player</h2>
+        <span className="eyebrow">Expand the pool</span>
+        <h2>Add a player</h2>
+        <p className="muted">Player type sets the starting price for the auction.</p>
         {formError && <div className="notice error">{formError}</div>}
         <div className="row">
-          <input placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-          <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-            {ROLES.map((r) => <option key={r}>{r}</option>)}
-          </select>
-          <input placeholder="Country" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} required />
-          <label>
+          <label className="form-label">
+            Player name
+            <input placeholder="Enter player name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+          </label>
+          <label className="form-label">
+            Role
+            <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+              {ROLES.map((r) => <option key={r}>{r}</option>)}
+            </select>
+          </label>
+          <label className="form-label">
+            Country
+            <input placeholder="e.g. India" value={form.country} onChange={(e) => setForm({ ...form, country: e.target.value })} required />
+          </label>
+          <label className="base-price">
             <input
               type="checkbox"
               checked={form.isCapped}
               onChange={(e) => setForm({ ...form, isCapped: e.target.checked })}
             />
-            Capped player
+            {' '}Capped · {form.isCapped ? '2 Cr' : '0.3 Cr base'}
           </label>
-          <span>Base price: {form.isCapped ? '2 Cr' : '0.3 Cr (30 lakh)'}</span>
           <button type="submit">Add</button>
         </div>
       </form>
 
       <section className="card">
-        <div className="row between">
-          <h2>Players</h2>
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            {['all', 'available', 'live', 'sold', 'unsold'].map((s) => <option key={s}>{s}</option>)}
-          </select>
+        <div className="section-heading">
+          <div>
+            <span className="eyebrow">Squad overview</span>
+            <h2>All players <span className="muted">({shown.length})</span></h2>
+          </div>
+          <label className="form-label">
+            Filter by status
+            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+              {['all', 'available', 'live', 'sold', 'unsold'].map((s) => <option key={s}>{s}</option>)}
+            </select>
+          </label>
         </div>
-        {loading && <p>Loading…</p>}
+        {loading && <p className="empty-state">Loading player register…</p>}
         {error && <div className="notice error">{error}</div>}
-        {!loading && !error && shown.length === 0 && <p className="muted">No players found.</p>}
+        {!loading && !error && shown.length === 0 && <p className="empty-state">No players match this filter yet.</p>}
         {shown.length > 0 && (
-          <table>
-            <thead>
-              <tr><th>Name</th><th>Role</th><th>Country</th><th>Capped</th><th>Base</th><th>IPL stats</th><th>Status</th><th>Sold to</th></tr>
-            </thead>
-            <tbody>
-              {shown.map((p) => (
-                <tr key={p._id}>
-                  <td>{p.name}</td>
-                  <td>{p.role}</td>
-                  <td>{p.country}</td>
-                  <td>{p.isCapped ? 'Yes' : 'No'}</td>
-                  <td>{p.basePrice} Cr</td>
-                  <td>{formatStats(p)}</td>
-                  <td><span className={`status ${p.status}`}>{p.status}</span></td>
-                  <td>{p.soldTo ? `${p.soldTo.name} (${p.soldPrice} Cr)` : '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Name</th><th>Role</th><th>Country</th><th>Capped</th><th>Base</th><th>IPL stats</th><th>Status</th><th>Sold to</th></tr>
+              </thead>
+              <tbody>
+                {shown.map((p) => (
+                  <tr key={p._id}>
+                    <td><strong>{p.name}</strong></td>
+                    <td>{p.role}</td>
+                    <td>{p.country}</td>
+                    <td>{p.isCapped ? 'Yes' : 'No'}</td>
+                    <td>{p.basePrice} Cr</td>
+                    <td>{formatStats(p)}</td>
+                    <td><span className={`status ${p.status}`}>{p.status}</span></td>
+                    <td>{p.soldTo ? `${p.soldTo.name} (${p.soldPrice} Cr)` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

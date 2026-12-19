@@ -4,10 +4,18 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const app = require('../src/app');
 const Player = require('../src/models/Player');
 const Team = require('../src/models/Team');
+const iplTeams = require('../src/data/iplTeams');
 
 let mongod;
+const teamPasswords = Object.fromEntries([
+  ...iplTeams.map(({ name }, index) => [name, `ipl-team-password-${index}-test`]),
+  ['Team A', 'team-a-password-test'],
+  ['Team B', 'team-b-password-test'],
+]);
 
 beforeAll(async () => {
+  process.env.JWT_SECRET = 'test-jwt-secret-that-is-long-enough-for-team-sessions';
+  process.env.TEAM_PASSWORDS_JSON = JSON.stringify(teamPasswords);
   mongod = await MongoMemoryServer.create();
   await mongoose.connect(mongod.getUri());
 });
@@ -31,8 +39,45 @@ const makePlayer = (over = {}) =>
     ...over,
   });
 const makeTeam = (name = 'Team A') => request(app).post('/api/teams').send({ name });
+const loginTeam = (name) =>
+  request(app).post('/api/team-auth/login').send({ teamName: name, password: teamPasswords[name] });
 
 describe('validation & errors', () => {
+  test('team login requires valid configured credentials and returns a team session', async () => {
+    await makeTeam('Team A');
+    const invalid = await request(app).post('/api/team-auth/login').send({
+      teamName: 'Team A',
+      password: 'wrong-password',
+    });
+    expect(invalid.status).toBe(401);
+
+    const login = await loginTeam('Team A');
+    expect(login.status).toBe(200);
+    expect(login.body.data.team.name).toBe('Team A');
+    expect(typeof login.body.data.token).toBe('string');
+
+    const publicCurrent = await request(app).get('/api/auction/current');
+    expect(publicCurrent.status).toBe(200);
+  });
+
+  test('team login reports incomplete credential configuration explicitly', async () => {
+    await makeTeam('Team A');
+    const original = process.env.TEAM_PASSWORDS_JSON;
+    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+    process.env.TEAM_PASSWORDS_JSON = JSON.stringify({ 'Team A': teamPasswords['Team A'] });
+    try {
+      const response = await request(app).post('/api/team-auth/login').send({
+        teamName: 'Team A',
+        password: teamPasswords['Team A'],
+      });
+      expect(response.status).toBe(503);
+      expect(response.body.message).toMatch(/all ten IPL teams/i);
+    } finally {
+      process.env.TEAM_PASSWORDS_JSON = original;
+      consoleError.mockRestore();
+    }
+  });
+
   test('rejects an invalid player role with 400', async () => {
     const res = await makePlayer({ role: 'Umpire' });
     expect(res.status).toBe(400);
@@ -108,10 +153,27 @@ describe('full auction workflow', () => {
     const other = (await makePlayer({ name: 'Other' })).body.data;
     expect((await request(app).post(`/api/auction/start/${other._id}`)).status).toBe(409);
 
-    expect((await request(app).post('/api/auction/bid').send({ teamId: a._id, amount: 2 })).status).toBe(200);
+    const loginA = await loginTeam('Team A');
+    const loginB = await loginTeam('Team B');
+
+    const anonymous = await request(app).post('/api/auction/bid').send({ teamId: a._id, amount: 2 });
+    expect(anonymous.status).toBe(401);
+
+    const firstBid = await request(app)
+      .post('/api/auction/bid')
+      .set('Authorization', `Bearer ${loginA.body.data.token}`)
+      .send({ teamId: b._id, amount: 2 });
+    expect(firstBid.status).toBe(200);
+    expect(String(firstBid.body.data.highestBidder)).toBe(a._id);
     // too-low outbid
-    expect((await request(app).post('/api/auction/bid').send({ teamId: b._id, amount: 2.1 })).status).toBe(400);
-    expect((await request(app).post('/api/auction/bid').send({ teamId: b._id, amount: 3 })).status).toBe(200);
+    expect((await request(app)
+      .post('/api/auction/bid')
+      .set('Authorization', `Bearer ${loginB.body.data.token}`)
+      .send({ teamId: b._id, amount: 2.1 })).status).toBe(400);
+    expect((await request(app)
+      .post('/api/auction/bid')
+      .set('Authorization', `Bearer ${loginB.body.data.token}`)
+      .send({ teamId: a._id, amount: 3 })).status).toBe(200);
 
     const current = await request(app).get('/api/auction/current');
     expect(current.body.data.currentBid).toBe(3);
@@ -137,7 +199,11 @@ describe('full auction workflow', () => {
 
   test('bidding with nobody live returns 409', async () => {
     const t = (await makeTeam()).body.data;
-    const res = await request(app).post('/api/auction/bid').send({ teamId: t._id, amount: 2 });
+    const login = await loginTeam(t.name);
+    const res = await request(app)
+      .post('/api/auction/bid')
+      .set('Authorization', `Bearer ${login.body.data.token}`)
+      .send({ teamId: t._id, amount: 2 });
     expect(res.status).toBe(409);
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';
 
@@ -6,11 +6,19 @@ export default function AuctionRoom() {
   const [current, setCurrent] = useState(null);
   const [teams, setTeams] = useState([]);
   const [available, setAvailable] = useState([]);
-  const [teamId, setTeamId] = useState('');
+  const [teamSession, setTeamSession] = useState(api.teamSession());
+  const [teamName, setTeamName] = useState('');
+  const [teamPassword, setTeamPassword] = useState('');
   const [startId, setStartId] = useState('');
   const [customBid, setCustomBid] = useState('');
   const [notice, setNotice] = useState(null); // { type: 'error' | 'success', text }
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const updateTeamSession = () => setTeamSession(api.teamSession());
+    window.addEventListener('team-session-change', updateTeamSession);
+    return () => window.removeEventListener('team-session-change', updateTeamSession);
+  }, []);
 
   usePolling(async () => {
     try {
@@ -36,70 +44,141 @@ export default function AuctionRoom() {
     }
   };
 
-  const bid = (amount) => {
-    if (!teamId) return setNotice({ type: 'error', text: 'Select your team first' });
-    return run(() => api.bid(teamId, amount), `Bid of ${amount} Cr placed`);
+  const login = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api.loginTeam(teamName, teamPassword);
+      setTeamPassword('');
+      setNotice({ type: 'success', text: `Signed in as ${teamName}` });
+    } catch (error) {
+      setNotice({ type: 'error', text: error.message });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const team = teams.find((t) => t._id === teamId);
+  const logout = () => {
+    api.setTeamSession(null);
+    setNotice({ type: 'success', text: 'Team signed out' });
+  };
+
+  const bid = (amount) => {
+    if (!teamSession) return setNotice({ type: 'error', text: 'Sign in with your team credentials to bid' });
+    return run(() => api.bid(amount), `Bid of ${amount} Cr placed`);
+  };
+
+  const team = teamSession && teams.find((t) => t._id === teamSession.team.id);
 
   return (
     <div>
+      <header className="page-heading">
+        <span className="eyebrow">Match day · live room</span>
+        <h1>The auction floor</h1>
+        <p>Follow every bid as it happens. Team representatives can sign in to join the action.</p>
+      </header>
+
       {notice && (
-        <div className={`notice ${notice.type}`} onClick={() => setNotice(null)}>
+        <div className={`notice ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'}>
           {notice.text}
+          <button className="notice-dismiss" type="button" aria-label="Dismiss notification" onClick={() => setNotice(null)}>×</button>
         </div>
       )}
 
-      <section className="card">
-        <label>
-          Bidding as{' '}
-          <select value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-            <option value="">— select team —</option>
-            {teams.map((t) => (
-              <option key={t._id} value={t._id}>{t.name}</option>
-            ))}
-          </select>
-        </label>
-        {team && <span className="pill">Purse: {team.purse} Cr · Squad: {team.players.length}</span>}
+      <section className={`card ${teamSession ? 'session-card' : 'signin-form'}`}>
+        {teamSession ? (
+          <>
+            <div>
+              <span className="eyebrow">Team representative</span>
+              <div><strong>Signed in as {teamSession.team.name}</strong></div>
+              {team && (
+                <div className="row">
+                  <span className="pill">Purse · {team.purse} Cr</span>
+                  <span className="pill">Squad · {team.players.length}</span>
+                </div>
+              )}
+            </div>
+            <button className="secondary" onClick={logout}>Sign out</button>
+          </>
+        ) : (
+          <form onSubmit={login}>
+            <span className="eyebrow">Represent your franchise</span>
+            <h2>Sign in to bid</h2>
+            <p className="muted">Live bidding is public. Sign in as your franchise to place bids.</p>
+            <div className="row">
+              <label className="form-label">
+                Franchise
+                <select value={teamName} onChange={(event) => setTeamName(event.target.value)} required>
+                  <option value="">Choose your team</option>
+                  {teams.map((t) => (
+                    <option key={t._id} value={t.name}>{t.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="form-label">
+                Team password
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  value={teamPassword}
+                  onChange={(event) => setTeamPassword(event.target.value)}
+                  required
+                />
+              </label>
+              <button type="submit" disabled={busy || !teamName || !teamPassword}>
+                {busy ? 'Signing in…' : 'Sign in'}
+              </button>
+            </div>
+          </form>
+        )}
       </section>
 
       {current ? (
         <section className="card live">
-          <span className="badge">LIVE</span>
-          <h2>{current.name}</h2>
-          <p>{current.role} · {current.country} · Base {current.basePrice} Cr</p>
-          <div className="price">{current.currentBid ? `${current.currentBid} Cr` : 'No bids yet'}</div>
-          <p>{current.highestBidder ? `Highest bidder: ${current.highestBidder.name}` : 'Waiting for the opening bid'}</p>
-
-          <div className="row">
-            <button disabled={busy} onClick={() => bid(current.minimumNextBid)}>
-              Bid {current.minimumNextBid} Cr
-            </button>
-            <input
-              type="number"
-              step="0.25"
-              min={current.minimumNextBid}
-              placeholder="Custom amount"
-              value={customBid}
-              onChange={(e) => setCustomBid(e.target.value)}
-            />
-            <button
-              className="secondary"
-              disabled={busy || !customBid}
-              onClick={() => bid(Number(customBid))}
-            >
-              Bid custom
-            </button>
+          <div className="auction-live-heading">
+            <div>
+              <span className="eyebrow">Now on the block</span>
+              <h2>{current.name}</h2>
+              <p className="player-meta">{current.role} · {current.country} · Base price {current.basePrice} Cr</p>
+            </div>
+            <span className="badge">Live bidding</span>
           </div>
+          <div className="price">{current.currentBid ? `${current.currentBid} Cr` : 'No bids yet'}</div>
+          <p className="highest-bidder">{current.highestBidder ? `Highest bidder · ${current.highestBidder.name}` : 'Waiting for the opening bid'}</p>
 
-          <h3>Bid history</h3>
+          {teamSession ? (
+            <div className="row bid-actions">
+              <button disabled={busy} onClick={() => bid(current.minimumNextBid)}>
+                Bid {current.minimumNextBid} Cr
+              </button>
+              <input
+                type="number"
+                step="0.25"
+                min={current.minimumNextBid}
+                placeholder="Custom amount"
+                aria-label="Custom bid amount in crore"
+                value={customBid}
+                onChange={(e) => setCustomBid(e.target.value)}
+              />
+              <button
+                className="secondary"
+                disabled={busy || !customBid}
+                onClick={() => bid(Number(customBid))}
+              >
+                Bid custom
+              </button>
+            </div>
+          ) : <p className="muted">Sign in with your team credentials above to place a bid.</p>}
+
+          <h3>Recent bids</h3>
           {current.bids.length === 0 ? (
             <p className="muted">No bids yet.</p>
           ) : (
             <ul className="history">
               {[...current.bids].reverse().map((b, i) => (
-                <li key={i}>{b.team?.name} — {b.amount} Cr</li>
+                <li key={i}><span>{b.team?.name}</span><span>{b.amount} Cr</span></li>
               ))}
             </ul>
           )}
@@ -110,12 +189,13 @@ export default function AuctionRoom() {
         </section>
       ) : (
         <section className="card">
+          <span className="eyebrow">Up next</span>
           <h2>No player on the block</h2>
           {available.length === 0 ? (
-            <p className="muted">All players have been auctioned. Add more on the Players page.</p>
+            <p className="empty-state">All players have been auctioned. Add more on the Players page to keep the auction moving.</p>
           ) : (
             <div className="row">
-              <select value={startId} onChange={(e) => setStartId(e.target.value)}>
+              <select aria-label="Choose the next player" value={startId} onChange={(e) => setStartId(e.target.value)}>
                 <option value="">— choose next player —</option>
                 {available.map((p) => (
                   <option key={p._id} value={p._id}>{p.name} ({p.role}, {p.basePrice} Cr)</option>

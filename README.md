@@ -17,6 +17,8 @@ Running a player auction usually means spreadsheets, shouting and manual arithme
 - **Player stats**: optional IPL matches, runs, wickets, strike rate, economy and career best are stored and shown when available. Unverified values are left blank.
 - **Players page**: add players (validated), filter by status (available / live / sold / unsold), and view capped status, base price and available stats.
 - **Teams page**: register teams (100 Cr purse), view squads and remaining purse.
+- **Team bidding accounts**: each IPL team signs in with its own configured password; the server binds bids to that team's session so clients cannot bid as another franchise.
+- **Public live room**: anyone can watch the current player and bid history; sign-in is needed only to place bids.
 - Consistent JSON API, central error handler, input validation, loading and error states in the UI.
 
 ## Tech stack
@@ -66,10 +68,15 @@ cricket-auction/
 | GET    | `/api/teams`                  | List teams with squads               |
 | POST   | `/api/teams`                  | Create team                          |
 | GET    | `/api/teams/:id`              | Team details                         |
+| POST   | `/api/team-auth/login`        | `{ teamName, password }`; returns a team bearer token |
 | GET    | `/api/auction/current`        | Player currently live (or `null`)    |
 | POST   | `/api/auction/start/:playerId`| Put a player up for bidding          |
-| POST   | `/api/auction/bid`            | `{ teamId, amount }`                 |
+| POST   | `/api/auction/bid`           | Team bearer token and `{ amount }`; team identity is taken from the token |
 | POST   | `/api/auction/close`          | Sell to highest bidder or mark unsold|
+
+### Team sign-in
+
+Copy `backend/.env.example` to `backend/.env`, set a random `JWT_SECRET` with at least 32 characters, and replace every `TEAM_PASSWORDS_JSON` placeholder with a different password of at least 12 characters. Keep this file private and never commit it. The JSON keys must match the ten IPL franchise names shown in the example. Each team selects its name and enters its password in the Auction Room; viewing remains public, but bidding requires a valid team session. Team sessions expire after eight hours.
 
 `POST /api/players` accepts `name`, `role`, `country`, `isCapped`, and optional `stats`. The server sets `basePrice` to `2` Cr for capped players or `0.3` Cr for uncapped players; a client-supplied base price is ignored.
 
@@ -81,7 +88,7 @@ The seed contains a **curated 40-player sample**, not a complete or official 202
 
 **Prerequisites:** Node.js 18+, and MongoDB running locally (or a MongoDB Atlas URI).
 
-Copy `backend/.env.example` to `backend/.env` and set `MONGO_URI` if your MongoDB connection differs from the local default.
+Copy `backend/.env.example` to `backend/.env`, set team credentials as described above, and change `MONGO_URI` if your MongoDB connection differs from the local default.
 
 ```bash
 # 1. Backend
@@ -99,7 +106,7 @@ npm run dev                 # app on http://localhost:5173
 **Warning:** `npm run seed` deletes all existing player and team documents before inserting the curated sample and demo teams. Use it only with a disposable development database.
 
 ### Using the app
-1. Open http://localhost:5173 and choose a team under "Bidding as".
+1. Open http://localhost:5173. Anyone can view the live auction; each team representative signs in with the team's configured password to bid.
 2. Pick a player and click **Start bidding**.
 3. Open a second browser tab/window as another team and bid against each other.
 4. Click **Sold! Close bidding** to finalize. Check the Teams page for updated purses and squads.
@@ -137,7 +144,7 @@ These browser checks are still to be completed:
 
 ## Known limitations
 
-- No authentication: any user can choose any team or act as auctioneer. A production version would use JWT login with admin and team-owner roles.
+- Auction start and close remain unauthenticated on this branch; only bids require team authentication. Restricting auctioneer controls is outside this team-bidding change.
 - Updates use 2-second polling rather than WebSockets. Socket.IO would make it truly real-time.
 - No bid countdown timer; the auctioneer closes bidding manually.
 - Closing a sale updates the team and player separately, without a MongoDB transaction. A server failure between those writes could leave inconsistent auction data.
