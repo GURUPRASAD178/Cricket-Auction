@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { usePolling } from '../hooks.js';
+import { Link } from 'react-router-dom';
 
 export default function AuctionRoom() {
   const [current, setCurrent] = useState(null);
@@ -11,6 +12,13 @@ export default function AuctionRoom() {
   const [customBid, setCustomBid] = useState('');
   const [notice, setNotice] = useState(null); // { type: 'error' | 'success', text }
   const [busy, setBusy] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(api.isAdmin());
+
+  useEffect(() => {
+    const updateAdminState = () => setIsAdmin(api.isAdmin());
+    window.addEventListener('admin-session-change', updateAdminState);
+    return () => window.removeEventListener('admin-session-change', updateAdminState);
+  }, []);
 
   usePolling(async () => {
     try {
@@ -104,16 +112,18 @@ export default function AuctionRoom() {
             </ul>
           )}
 
-          <button className="danger" disabled={busy} onClick={() => run(api.close, 'Bidding closed')}>
-            {current.highestBidder ? 'Sold! Close bidding' : 'Close as unsold'}
-          </button>
+          {isAdmin ? (
+            <button className="danger" disabled={busy} onClick={() => run(api.close, 'Bidding closed')}>
+              {current.highestBidder ? 'Sold! Close bidding' : 'Close as unsold'}
+            </button>
+          ) : <p className="muted">Only the auctioneer can close bidding. <Link to="/admin">Admin sign in</Link></p>}
         </section>
       ) : (
         <section className="card">
           <h2>No player on the block</h2>
           {available.length === 0 ? (
             <p className="muted">All players have been auctioned. Add more on the Players page.</p>
-          ) : (
+          ) : isAdmin ? (
             <div className="row">
               <select value={startId} onChange={(e) => setStartId(e.target.value)}>
                 <option value="">— choose next player —</option>
@@ -128,7 +138,7 @@ export default function AuctionRoom() {
                 Start bidding
               </button>
             </div>
-          )}
+          ) : <p className="muted">Only the auctioneer can start bidding. <Link to="/admin">Admin sign in</Link></p>}
         </section>
       )}
     </div>
