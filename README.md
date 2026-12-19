@@ -2,7 +2,7 @@
 
 An online, real-time-style player auction platform for cricket (IPL-inspired). An auctioneer puts one player on the block at a time, team owners place bids from their browsers, and the system enforces purse, squad-size and minimum-increment rules before assigning the player to the winning team.
 
-Built for the Frigga Cloud Labs Software Developer Intern assessment using the MERN stack.
+Built for the Frigga Cloud Labs Software Developer Intern assessment using the MERN stack. The project is self-hosted; no public demo deployment is currently available.
 
 ## Problem it solves
 
@@ -62,22 +62,23 @@ cricket-auction/
 | Method | Endpoint                      | Purpose                              |
 | ------ | ----------------------------- | ------------------------------------ |
 | GET    | `/api/health`                 | Check that the API is running        |
+| POST   | `/api/auth/login`              | Admin login                          |
+| GET    | `/api/auth/me`                 | Current admin session                |
+| POST   | `/api/team-auth/login`         | Team representative login            |
 | GET    | `/api/players?status=&role=`  | List players                         |
-| POST   | `/api/players`                | Create player                        |
+| POST   | `/api/players`                | Admin: create player                 |
 | GET    | `/api/players/:id`            | Player details                       |
 | PATCH  | `/api/players/:id`             | Admin: update player                 |
 | DELETE | `/api/players/:id`             | Admin: delete if no auction references |
 | GET    | `/api/teams`                  | List teams with squads               |
-| POST   | `/api/teams`                  | Create team                          |
+| POST   | `/api/teams`                  | Admin: create team                   |
 | GET    | `/api/teams/:id`              | Team details                         |
 | PATCH  | `/api/teams/:id`               | Admin: update team                   |
 | DELETE | `/api/teams/:id`               | Admin: delete if no auction references |
-| POST   | `/api/auth/login`              | Admin login                          |
-| GET    | `/api/auth/me`                 | Current admin session                |
 | GET    | `/api/auction/current`        | Player currently live (or `null`)    |
-| POST   | `/api/auction/start/:playerId`| Put a player up for bidding          |
+| POST   | `/api/auction/start/:playerId`| Admin: put a player up for bidding   |
 | POST   | `/api/auction/bid`           | Team bearer token and `{ amount }`; team identity is taken from the token |
-| POST   | `/api/auction/close`          | Sell to highest bidder or mark unsold|
+| POST   | `/api/auction/close`          | Admin: sell to highest bidder or mark unsold|
 
 ### Team sign-in
 
@@ -87,7 +88,7 @@ Copy `backend/.env.example` to `backend/.env`, set a random `JWT_SECRET` with at
 
 ### Admin setup
 
-Copy `backend/.env.example` to `backend/.env` and set your own `ADMIN_EMAIL`, a unique `ADMIN_PASSWORD` of at least 12 characters, and a random `JWT_SECRET` of at least 32 characters. Keep `.env` private and never commit or share these values. On first startup, the backend creates one admin account and stores a salted password hash. Existing admin passwords are not reset on later startups. Log in using the configured email and password; admin-only requests use the returned bearer token. Player/team changes and auction start/close require admin login; viewing data and placing team bids remain public in this version. Team and player deletion is rejected when an auction or squad references the record.
+Copy `backend/.env.example` to `backend/.env` and set your own `ADMIN_EMAIL`, a unique `ADMIN_PASSWORD` of at least 12 characters, and a random `JWT_SECRET` of at least 32 characters. Keep `.env` private and never commit or share these values. On first startup, the backend creates one admin account and stores a salted password hash. Existing admin passwords are not reset on later startups. Log in using the configured email and password; admin-only requests use the returned bearer token. Player/team changes and auction start/close require admin login. Reading auction, player and team data is public; placing a bid requires a valid team session. Team and player deletion is rejected when an auction or squad references the record.
 
 Run the seed to add the ten official IPL franchises and curated player pool without wiping existing records:
 
@@ -139,11 +140,11 @@ npm test
 - `tests/bidRules.test.js` covers minimum bids and bid validation rules.
 - `tests/api.test.js` covers validation errors, duplicate teams, malformed IDs, field whitelisting, the auction workflow, purse deduction and unsold players. It uses an in-memory MongoDB; the first run may download a MongoDB binary.
 
-The automated checks cover bid rules, API workflows, player pricing and stats validation, and curated pool integrity.
+The tests cover bid rules, API workflows, player pricing and stats validation, and curated pool integrity. In the current checkout, `tests/bidRules.test.js` and `tests/playerPool.test.js` pass, but `tests/api.test.js` does not run because it contains a syntax error at line 65 (`Unexpected keyword 'const'`). The React production build also currently fails: `frontend/src/pages/Teams.jsx` has mismatched JSX tags at line 116. These issues must be fixed before claiming a successful full test run or producing a working demo.
 
 ### Manual UI checklist
 
-These browser checks are still to be completed:
+These browser checks have not yet been completed:
 
 - [ ] Bid below base price is rejected with a clear message
 - [ ] Bid below current + 0.25 Cr is rejected
@@ -160,7 +161,7 @@ These browser checks are still to be completed:
 
 ## Known limitations
 
-- No team-owner login: bidders select any team in the browser. Admin login is required for player/team writes and auction start/close.
+- Team passwords are configured per franchise in `TEAM_PASSWORDS_JSON`; there are no individual owner accounts or in-app password management.
 - Updates use 2-second polling rather than WebSockets. Socket.IO would make it truly real-time.
 - No bid countdown timer; the auctioneer closes bidding manually.
 - Closing a sale updates the team and player separately, without a MongoDB transaction. A server failure between those writes could leave inconsistent auction data.
@@ -170,23 +171,16 @@ These browser checks are still to be completed:
 
 ## AI development experience (Code0)
 
-### 1. Updating the player data pool
+The [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) was used during development. The repository's `.code0/tasks/` records four Code0-assisted development activities:
 
-- **What I asked Code0:** "If not the data is available then find any of the cricketers data and fill in the auction pool database with basic available details and a mandatory base price column for in capped players 2 crore and uncapped players 30 lakh."
-- **How it helped:** Added a curated player sample, capped-status pricing, optional IPL stats storage, and a UI display for available stats.
-- **What I verified myself:** Backend tests cover pricing, stats persistence and dataset integrity; I checked the official IPL stats and teams pages used as references.
-- **Outcome:** The README documents the sample scope, source limitations, pricing rule and the seed script's destructive behavior.
-
-### 2. Admin and IPL franchise management
-
-- **What I asked Code0:** "Create 10 teams same as in ipl and an auctioner/admin who manages all the players and team like crud operation access of both teams and players for the admin and give me the admin credentials."
-- **How it helped:** Added a local environment-based admin account, protected management and auctioneer API routes, and seed records for the ten IPL franchises.
-- **What I verified myself:** Backend API tests cover login, authorization, CRUD, reference-safe deletes, and the ten-franchise list; the frontend production build was checked.
-- **Outcome:** The first admin password is configured by the project owner in `backend/.env`; no default credential is embedded or published. The seed script was not run during this task.
+1. **Curating the player pool and stats** — Code0 assisted with defining the curated player data, capped/uncapped base-price rules, optional stats and the player-page display. I independently checked pricing and dataset validation in `tests/bidRules.test.js` and `tests/playerPool.test.js` (both pass in this checkout), and reviewed the source attribution and sample limitations. **Outcome:** the app seeds a 40-player sample and derives base price on the server.
+2. **Adding admin access and franchise management** — Code0 assisted with admin provisioning, protected player/team CRUD and the ten IPL franchise records. I independently reviewed the auth middleware, controllers and API tests for protected writes and reference-safe deletion. **Outcome:** admin credentials come from the private backend environment; no default credential is published. The API test file currently has a syntax error, so these API behaviors are not fully verified by a passing test run.
+3. **Securing team bidding** — Code0 assisted with per-franchise sign-in and binding bid identity to a signed team session rather than trusting a client-supplied team ID. I independently reviewed `teamAuth.js`, the bid route and the corresponding auction tests. **Outcome:** configured teams can receive eight-hour sessions; the API tests are currently blocked by the syntax error noted above.
+4. **Redesigning the frontend pages** — Code0 assisted with the shared application shell and the Auction Room, Players, Teams and Admin pages. I reviewed the React routes and page components; the production build currently fails on mismatched JSX tags in `Teams.jsx`, so the UI has not been independently verified in a running browser. **Outcome:** the intended page structure is present, but a build fix is needed before a working demonstration can be recorded.
 
 ## Screenshots
 
-Screenshots and a demo video have not been added yet.
+No screenshots or demo video are available yet, and there is no hosted demo link. The frontend build failure described above should be resolved before capturing a representative screenshot or recording a demonstration.
 
 ## Author
 
