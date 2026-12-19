@@ -33,8 +33,8 @@ exports.startAuction = asyncHandler(async (req, res) => {
 
 // POST /api/auction/bid { teamId, amount }
 exports.placeBid = asyncHandler(async (req, res) => {
-  const { teamId, amount } = req.body;
-  const [player, team] = await Promise.all([Player.findOne({ status: 'live' }), Team.findById(teamId)]);
+  const { amount } = req.body;
+  const [player, team] = await Promise.all([Player.findOne({ status: 'live' }), Team.findById(req.team._id)]);
 
   const result = validateBid({ player, team, amount });
   if (!result.ok) throw new AppError(result.status, result.message);
