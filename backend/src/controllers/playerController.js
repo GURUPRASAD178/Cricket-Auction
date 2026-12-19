@@ -21,7 +21,15 @@ exports.getPlayer = asyncHandler(async (req, res) => {
 
 exports.createPlayer = asyncHandler(async (req, res) => {
   // Whitelist fields so clients cannot set status, bids, soldTo, etc.
-  const { name, role, country, basePrice } = req.body;
-  const player = await Player.create({ name, role, country, basePrice });
+  const { name, role, country, isCapped } = req.body;
+  if (typeof isCapped !== 'boolean') throw new AppError(400, 'Capped status must be true or false');
+  const basePrice = isCapped ? 2 : 0.3;
+  const statFields = ['matches', 'runs', 'wickets', 'strikeRate', 'economy', 'careerBest'];
+  const stats = req.body.stats && Object.fromEntries(
+    statFields
+      .filter((field) => req.body.stats[field] !== undefined)
+      .map((field) => [field, req.body.stats[field]])
+  );
+  const player = await Player.create({ name, role, country, isCapped, basePrice, ...(stats && { stats }) });
   res.status(201).json({ success: true, data: player });
 });
