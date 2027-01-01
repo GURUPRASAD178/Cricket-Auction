@@ -182,6 +182,4 @@ The [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemNam
 
 No screenshots or demo video are available yet, and there is no hosted demo link. The frontend build failure described above should be resolved before capturing a representative screenshot or recording a demonstration.
 
-## Author
 
-Guruprasad H D
